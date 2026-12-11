@@ -1113,22 +1113,41 @@ runs:
         echo "::group::MortisSU trusted manager"
         KBUILD="$KERNEL_PLATFORM_FOLDER/KernelSU/kernel/Kbuild"
 
+        # Built-in fallback: signing certificate of the MortisSU manager APK
+        # MortisSU_v3.3.0-201-gf0fcc640_32802-release.apk (DER size + sha256,
+        # as printed by .github/scripts/extract_manager_cert.py). Used only when
+        # neither repository variables nor an upstream release APK is available.
+        FALLBACK_SIZE="0x03f5"
+        FALLBACK_SHA="9e456aa98f5add53737f3a17c761b93d0d2653ab25ce3f3b070359e4e3e2fcc1"
+
+        CERT_SIZE=""; CERT_SHA=""
         if [ -n "${MORTISSU_EXPECTED_SIZE:-}" ] && [ -n "${MORTISSU_EXPECTED_HASH:-}" ]; then
           CERT_SIZE="$MORTISSU_EXPECTED_SIZE"; CERT_SHA="$MORTISSU_EXPECTED_HASH"
           echo "using MORTISSU_EXPECTED_SIZE/HASH from repository variables"
         else
-          NOCERT_MSG="MortisSU has no published release APK to take the manager certificate from. Build the manager APK once (MortisSU repo Actions, or your own fork), then set the repository variables MORTISSU_EXPECTED_SIZE and MORTISSU_EXPECTED_HASH (Settings > Secrets and variables > Actions > Variables); see .github/scripts/extract_manager_cert.py"
-          rel="$(curl -fsSL --retry 3 -H "Authorization: Bearer $GH_TOKEN" \
-            https://api.github.com/repos/MiToverG422/MortisSU/releases/latest)" \
-            || { echo "::error::$NOCERT_MSG"; exit 1; }
-          url="$(jq -r '[.assets[] | select(.name | endswith(".apk")) | .browser_download_url] as $a
-            | ($a | map(select(test("arm64";"i"))) | first) // ($a | first) // empty' <<<"$rel")"
-          [ -n "$url" ] || { echo "::error::$NOCERT_MSG"; exit 1; }
-          APK="$(mktemp --suffix=.apk)"
-          curl -fsSL --retry 3 -o "$APK" "$url" || { echo "::error::cannot download the MortisSU manager APK"; exit 1; }
-          CERT="$(python3 "$GITHUB_WORKSPACE/.github/scripts/extract_manager_cert.py" "$APK" | head -n1)"
-          [ -n "$CERT" ] || { echo "::error::no signing certificate found in the MortisSU APK"; exit 1; }
-          read -r CERT_SIZE CERT_SHA <<<"$CERT"
+          # /releases/latest ignores pre-releases and 404s when there are none,
+          # so list releases instead and take the newest one that has an APK.
+          url=""
+          if rel="$(curl -fsSL --retry 3 -H "Authorization: Bearer $GH_TOKEN" \
+                https://api.github.com/repos/MiToverG422/MortisSU/releases?per_page=20)"; then
+            url="$(jq -r '[.[] | select(.draft | not) | .assets[]? | select(.name | endswith(".apk"))] as $a
+              | ($a | map(select(.name | test("arm64";"i"))) | first) // ($a | first) // empty
+              | .browser_download_url // empty' <<<"$rel" 2>/dev/null || true)"
+          fi
+          if [ -n "$url" ]; then
+            APK="$(mktemp --suffix=.apk)"
+            if curl -fsSL --retry 3 -o "$APK" "$url"; then
+              CERT="$(python3 "$GITHUB_WORKSPACE/.github/scripts/extract_manager_cert.py" "$APK" | head -n1 || true)"
+              if [ -n "$CERT" ]; then
+                read -r CERT_SIZE CERT_SHA <<<"$CERT"
+                echo "using certificate from upstream release APK"
+              fi
+            fi
+          fi
+          if [ -z "$CERT_SIZE" ] || [ -z "$CERT_SHA" ]; then
+            CERT_SIZE="$FALLBACK_SIZE"; CERT_SHA="$FALLBACK_SHA"
+            echo "::warning::No MortisSU release APK found; using built-in manager certificate (MortisSU v3.3.0-201-gf0fcc640). Set repository variables MORTISSU_EXPECTED_SIZE / MORTISSU_EXPECTED_HASH to trust a different manager."
+          fi
         fi
         echo "MortisSU manager cert: $CERT_SIZE $CERT_SHA"
 

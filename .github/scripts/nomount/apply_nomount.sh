@@ -86,13 +86,36 @@ else
     exit 1
   fi
   echo "NoMount kernel sources: $C ${H:-}"
-  cp "$SRC/${C#./}" fs/nomount.c
-  [ -z "$H" ] || cp "$SRC/${H#./}" include/linux/nomount.h
-  grep -q 'nomount.o' fs/Makefile || printf '\nobj-$(%s) += nomount.o\n' "$KCONF" >> fs/Makefile
-  if ! grep -q "config ${KCONF#CONFIG_}\$" fs/Kconfig; then
-    sed -i "/^endmenu/i config ${KCONF#CONFIG_}\n\tbool \"NoMount VFS path redirection\"\n\tdefault n\n" fs/Kconfig
+  CDIR="$(dirname "${C#./}")"
+  if [ -f "$SRC/$CDIR/Makefile" ] && [ -f "$SRC/$CDIR/Kconfig" ]; then
+    # Upstream layout (kernel/src = nomount.c, nomount.h, Makefile, Kconfig):
+    # nomount.c does #include "nomount.h", so every file must live in the same
+    # directory. Mirror upstream's setup.sh: fs/nomount/ + hook into fs/.
+    rm -rf fs/nomount
+    mkdir -p fs/nomount
+    cp "$SRC/$CDIR"/* fs/nomount/ 2>/dev/null || true
+    [ -f fs/nomount/nomount.c ] || { echo "::error::NoMount: nomount.c missing in $CDIR"; exit 1; }
+    grep -q 'nomount' fs/Makefile || printf '\nobj-$(CONFIG_NOMOUNT) += nomount/\n' >> fs/Makefile
+    if ! grep -q 'fs/nomount/Kconfig' fs/Kconfig; then
+      awk '
+        /^endmenu/ { last = NR }
+        { lines[NR] = $0 }
+        END { for (i = 1; i <= NR; i++) { if (i == last) print "source \"fs/nomount/Kconfig\""; print lines[i] } }
+      ' fs/Kconfig > fs/Kconfig.tmp && mv fs/Kconfig.tmp fs/Kconfig
+    fi
+    grep -q 'fs/nomount/Kconfig' fs/Kconfig || { echo "::error::NoMount: could not wire fs/Kconfig"; exit 1; }
+    echo "NoMount integrated as fs/nomount/ (upstream layout)"
+  else
+    cp "$SRC/${C#./}" fs/nomount.c
+    # nomount.c includes its header with quotes, so it must sit next to the .c
+    [ -z "$H" ] || cp "$SRC/${H#./}" fs/nomount.h
+    [ -z "$H" ] || cp "$SRC/${H#./}" include/linux/nomount.h
+    grep -q 'nomount.o' fs/Makefile || printf '\nobj-$(%s) += nomount.o\n' "$KCONF" >> fs/Makefile
+    if ! grep -q "config ${KCONF#CONFIG_}\$" fs/Kconfig; then
+      sed -i "0,/^endmenu/s//config ${KCONF#CONFIG_}\n\tbool \"NoMount VFS path redirection\"\n\tdefault n\n\nendmenu/" fs/Kconfig
+    fi
+    echo "::warning title=NoMount::sources were copied only; the VFS call-site hooks must come from the repo's own patch. Verify with the boot log."
   fi
-  echo "::warning title=NoMount::sources were copied only; the VFS call-site hooks must come from the repo's own patch. Verify with the boot log."
 fi
 
 # ---- config ----------------------------------------------------------------

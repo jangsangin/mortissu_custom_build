@@ -266,7 +266,7 @@ runs:
                     else:
                         direct_file = f"dynamic_file.tar.gz"
                         archive_path = os.path.join(shm_workspace, direct_file)
-                        aria_cmd = f"aria2c -x16 -s16 -k1M -j16 --allow-overwrite=true --retry-wait=5 --max-tries=10 -d {shm_workspace} -o {direct_file} {aria_quiet_flags} {aria2_headers} '{url}'"
+                        aria_cmd = f"curl -fL --retry 5 --retry-delay 5 --connect-timeout 30 -A 'Mozilla/5.0' -o {archive_path} '{url}' || aria2c -x1 -s1 -j1 --allow-overwrite=true --retry-wait=5 --max-tries=10 -d {shm_workspace} -o {direct_file} {aria_quiet_flags} {aria2_headers} '{url}'"
                         if DEBUG: print(f"  [DIRECT] Fetching: {url}")
                         subprocess.run(aria_cmd, shell=True, check=True, capture_output=not DEBUG)
                         extract_cmd = f"tar -I 'pigz -p {NPROC} -b 256' -x --record-size=1M -f {archive_path} -C {path} {strip}"

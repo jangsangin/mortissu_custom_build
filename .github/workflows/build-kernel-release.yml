@@ -490,6 +490,8 @@ jobs:
       ksu_ver: ${{ steps.build-stat.outputs.ksu_ver }}
     env:
       OP_TOTAL_DEVICES: ${{ needs.set-op-model.outputs.device_count }}
+      MORTISSU_EXPECTED_SIZE: ${{ vars.MORTISSU_EXPECTED_SIZE }}
+      MORTISSU_EXPECTED_HASH: ${{ vars.MORTISSU_EXPECTED_HASH }}
     steps:
       - name: 📥 Checkout Code
         uses: actions/checkout@v6

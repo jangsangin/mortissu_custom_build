@@ -1,6 +1,7 @@
-.gradle/
-build/
-local.properties
-*.keystore
-*.jks
-.idea/
+.actrc
+.env
+.input
+.vscode
+*.Identifier
+*.orig
+*.rej

@@ -95,7 +95,7 @@ on:
         type: boolean
         default: true
       susfs_ref:
-        description: 'SUSFS is NOT supported on MortisSU (no KSU-side glue); keep this on off. Mount hiding comes from NoMount (nomount: true in the device json).'
+        description: 'simonpunk/susfs4ksu ref. auto = the gki branch matching each device, a branch/tag/40-char SHA pins it, off (also none, false, -1) = build without SUSFS. On MortisSU the KernelSU half is patched in at build time and may not fit; keep off for a known-good build.'
         required: false
         type: string
         default: off

@@ -1108,15 +1108,13 @@ runs:
       if: ${{ inputs.ksu_type == 'MORTISSU' }}
       env:
         GH_TOKEN: ${{ github.token }}
-        VAR_SIZE: ${{ vars.MORTISSU_EXPECTED_SIZE }}
-        VAR_HASH: ${{ vars.MORTISSU_EXPECTED_HASH }}
       run: |
         set -euo pipefail
         echo "::group::MortisSU trusted manager"
         KBUILD="$KERNEL_PLATFORM_FOLDER/KernelSU/kernel/Kbuild"
 
-        if [ -n "${VAR_SIZE:-}" ] && [ -n "${VAR_HASH:-}" ]; then
-          CERT_SIZE="$VAR_SIZE"; CERT_SHA="$VAR_HASH"
+        if [ -n "${MORTISSU_EXPECTED_SIZE:-}" ] && [ -n "${MORTISSU_EXPECTED_HASH:-}" ]; then
+          CERT_SIZE="$MORTISSU_EXPECTED_SIZE"; CERT_SHA="$MORTISSU_EXPECTED_HASH"
           echo "using MORTISSU_EXPECTED_SIZE/HASH from repository variables"
         else
           NOCERT_MSG="MortisSU has no published release APK to take the manager certificate from. Build the manager APK once (MortisSU repo Actions, or your own fork), then set the repository variables MORTISSU_EXPECTED_SIZE and MORTISSU_EXPECTED_HASH (Settings > Secrets and variables > Actions > Variables); see .github/scripts/extract_manager_cert.py"

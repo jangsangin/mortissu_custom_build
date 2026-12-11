@@ -1170,14 +1170,17 @@ runs:
         echo "NoMount" >> "${ARTIFACTS_FOLDER}/${OP_MODEL}_${OP_OS_VERSION}.txt"
         echo "::endgroup::"
 
-    # SUSFS needs the KernelSU-side glue (KSU_SUSFS in the driver's Kconfig),
-    # which MortisSU does not ship. Mount hiding comes from NoMount instead.
-    - name: SUSFS is not available on MortisSU
+    # SUSFS = kernel half (apply_susfs.sh) + KernelSU half. The wrapper adds the
+    # KernelSU half to MortisSU when it is missing and stops with the rejects
+    # if that patch does not fit.
+    - name: Apply SUSFS
       if: ${{ env.SUSFS_ON == 'true' }}
       shell: bash
       run: |
-        echo "::error::MortisSU has no SUSFS glue; build with susfs_ref=off (NoMount covers mount hiding)"
-        exit 1
+        set -euo pipefail
+        echo "::group::Apply SUSFS"
+        bash "$GITHUB_WORKSPACE/.github/scripts/apply_susfs_mortissu.sh"
+        echo "::endgroup::"
 
     - name: Add BBG
       if: ${{ env.OP_BBG == 'true' }}

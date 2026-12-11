@@ -221,7 +221,8 @@ if grep -q 'my_setprocattr' security/selinux/hooks.c && ! grep -rqsE '(^|[[:spac
   echo "::error::apply_susfs: security/selinux/hooks.c still calls my_setprocattr() without a KSU definition"
   exit 1
 fi
-if ! grep -qE 'my_write_context|ksu_selinux_hide_enabled|fake_status|my_sel_open_handle_status' security/selinux/selinuxfs.c; then
+if grep -q 'my_write_context\|my_setprocattr' "$SUSFS_PATCH_SRC" \
+   && ! grep -qE 'my_write_context|ksu_selinux_hide_enabled|fake_status|my_sel_open_handle_status' security/selinux/selinuxfs.c; then
   echo "::error::apply_susfs: the SUSFS selinuxfs.c hunks did not land, so FinaSU's selinux_hide would have no kernel hooks"
   exit 1
 fi

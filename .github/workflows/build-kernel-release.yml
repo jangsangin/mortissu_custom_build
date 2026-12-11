@@ -253,11 +253,23 @@ jobs:
           KSU_REPO_OWNER="MiToverG422"
           KSU_REPO_NAME="MortisSU"
 
-          # "release" = the latest published release's tag
+          # "release" = the latest published release's tag. MortisSU may have no
+          # release at all (the API answers 404 and gh prints that JSON), so
+          # accept only something that looks like a ref and otherwise fall back
+          # to the repository's default branch.
           if [ "$ksu_ref" = "release" ]; then
-            ksu_ref="$(gh api "repos/$KSU_REPO_OWNER/$KSU_REPO_NAME/releases/latest" --jq .tag_name 2>/dev/null || true)"
-            [ -n "$ksu_ref" ] || { echo "::error::$KSU_REPO_OWNER/$KSU_REPO_NAME has no latest release; pass a branch, tag or sha as hash"; exit 1; }
-            echo "release -> $ksu_ref"
+            tag="$(gh api "repos/$KSU_REPO_OWNER/$KSU_REPO_NAME/releases/latest" --jq .tag_name 2>/dev/null || true)"
+            case "$tag" in
+              ""|"{"*|*" "*) tag="" ;;
+            esac
+            if [ -n "$tag" ]; then
+              ksu_ref="$tag"
+              echo "release -> $ksu_ref"
+            else
+              ksu_ref="$(gh api "repos/$KSU_REPO_OWNER/$KSU_REPO_NAME" --jq .default_branch 2>/dev/null || true)"
+              [ -n "$ksu_ref" ] || ksu_ref=master
+              echo "::warning::$KSU_REPO_OWNER/$KSU_REPO_NAME has no published release; building from the default branch ($ksu_ref)"
+            fi
           fi
           
           HEAD_REF="refs/heads/${ksu_ref}"

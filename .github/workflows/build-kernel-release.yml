@@ -330,7 +330,7 @@ jobs:
           # input that arrives empty is replaced by its declared default, so
           # that branch was unreachable from the UI and the API alike. Take an
           # explicit sentinel instead; -1 is what the standalone builder uses.
-          case "$SUSFS_REF" in off|none|-1) SUSFS_REF="" ;; esac
+          case "$SUSFS_REF" in off|OFF|false|FALSE|no|none|-1|0) SUSFS_REF="" ;; esac
           susfs_plan="off"
           susfs_version=""
           if [ -n "$SUSFS_REF" ]; then

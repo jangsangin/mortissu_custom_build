@@ -95,7 +95,7 @@ on:
         type: boolean
         default: true
       susfs_ref:
-        description: 'simonpunk/susfs4ksu ref. auto = the gki branch matching each device, a branch/tag/40-char SHA pins it, off (also none, false, -1) = build without SUSFS. On MortisSU the KernelSU half is patched in at build time and may not fit; keep off for a known-good build.'
+        description: 'simonpunk/susfs4ksu ref. auto = the gki branch matching each device, a branch/tag/40-char SHA pins it, off (also none, false, -1) = build without SUSFS. On MortisSU this gives path/mount/kstat/map/uname/cmdline hiding; su-hiding stays MortisSU''s own (see .github/scripts/apply_susfs_mortissu.sh).'
         required: false
         type: string
         default: off

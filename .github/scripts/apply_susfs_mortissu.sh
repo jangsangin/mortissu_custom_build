@@ -24,14 +24,18 @@
 # self-contained pieces SUSFS's kernel half actually calls across the
 # process boundary, and nothing else:
 #   1. the KSU_SUSFS Kconfig menu (verbatim from the 10_... patch, append-only)
-#   2. susfs_mortissu_stub.c: inert implementations of the handful of symbols
-#      SUSFS's fs/exec.c, fs/open.c, fs/stat.c and drivers/input/input.c call
+#   2. susfs_mortissu_stub.c, generated fresh by gen_susfs_stub.py every run:
+#      inert implementations of whichever of the handful of symbols SUSFS's
+#      fs/exec.c, fs/open.c, fs/stat.c and drivers/input/input.c call
 #      (ksu_handle_execveat*, ksu_handle_faccessat, ksu_handle_stat,
-#      ksu_handle_input_handle_event + their enabling static keys). They are
-#      permanently disabled/no-op -- see susfs_mortissu_stub.h for why -- so
-#      MortisSU's own, already-working su-hiding stays the only one in effect,
-#      and SUSFS's fs/mount/kstat/map/uname/cmdline hiding (independent of
-#      sucompat) works normally.
+#      ksu_handle_input_handle_event + their enabling static keys) MortisSU's
+#      own live tree does not already define itself -- it has been adding
+#      real implementations of some of these over time, so this is checked on
+#      every build rather than assumed fixed. Whichever of these end up as
+#      stubs are permanently disabled/no-op -- see susfs_mortissu_stub.h for
+#      why -- so MortisSU's own, already-working su-hiding stays the only one
+#      in effect for those, and SUSFS's fs/mount/kstat/map/uname/cmdline
+#      hiding (independent of sucompat) works normally regardless.
 #   3. kernel/supercall/supercall.c's ksu_handle_sys_reboot(): SUSFS's
 #      kernel/reboot.c hunk calls this exact function (same name, same
 #      signature) directly, rather than through a kprobe. MortisSU already
@@ -58,7 +62,7 @@ STUB_H="$KSU_FOLDER/kernel/feature/susfs_mortissu_stub.h"
 SUPERCALL_C="$KSU_FOLDER/kernel/supercall/supercall.c"
 SUPERCALL_H="$KSU_FOLDER/kernel/supercall/supercall.h"
 
-for f in "$KCONFIG" "$KBUILD" "$SUPERCALL_C" "$SUPERCALL_H" "$SCRIPTS_DIR/susfs_mortissu_stub.c" "$SCRIPTS_DIR/susfs_mortissu_stub.h" "$SCRIPTS_DIR/susfs_kconfig_menu.txt"; do
+for f in "$KCONFIG" "$KBUILD" "$SUPERCALL_C" "$SUPERCALL_H" "$SCRIPTS_DIR/gen_susfs_stub.py" "$SCRIPTS_DIR/susfs_mortissu_stub.h" "$SCRIPTS_DIR/susfs_kconfig_menu.txt"; do
   [ -f "$f" ] || { echo "::error::apply_susfs_mortissu: expected file missing: $f"; exit 1; }
 done
 
@@ -87,15 +91,23 @@ PYEOF
   echo "added the KSU_SUSFS Kconfig menu to $KCONFIG (nested under menu \"KernelSU\")"
 fi
 
-cp "$SCRIPTS_DIR/susfs_mortissu_stub.c" "$STUB_C"
 cp "$SCRIPTS_DIR/susfs_mortissu_stub.h" "$STUB_H"
+# Generated fresh every run: MortisSU is fetched live, and it has already
+# started shipping real implementations of some of these symbols itself
+# (ksu_su_compat_enabled, ksu_handle_execveat_sucompat and
+# ksu_handle_input_handle_event were all added upstream after this
+# integration was first written -- a fixed stub file collided with them as
+# duplicate symbols at link time). This checks what is already defined in
+# the live tree and only emits what is still missing, so it keeps working as
+# MortisSU's own coverage grows instead of breaking the next time it does.
+python3 "$SCRIPTS_DIR/gen_susfs_stub.py" "$KSU_FOLDER/kernel" "$STUB_C"
 if ! grep -q 'feature/susfs_mortissu_stub.o' "$KBUILD"; then
   grep -q 'kernelsu-objs += feature/sucompat.o' "$KBUILD" \
     || { echo "::error::apply_susfs_mortissu: feature/sucompat.o line not found in $KBUILD; adjust the anchor"; exit 1; }
   sed -i '/kernelsu-objs += feature\/sucompat.o/a kernelsu-objs += feature/susfs_mortissu_stub.o' "$KBUILD"
   grep -q 'feature/susfs_mortissu_stub.o' "$KBUILD" || { echo "::error::apply_susfs_mortissu: Kbuild wiring failed"; exit 1; }
 fi
-echo "added feature/susfs_mortissu_stub.c (inert SUSFS sucompat/input stubs)"
+echo "feature/susfs_mortissu_stub.c generated (inert fill-ins for whatever SUSFS's sucompat/input API MortisSU doesn't already implement itself)"
 
 if grep -qE '^(static[[:space:]]+)?int[[:space:]]+ksu_handle_sys_reboot\(' "$SUPERCALL_C" \
    && ! grep -qE '^int[[:space:]]+ksu_handle_sys_reboot\(' "$SUPERCALL_C"; then

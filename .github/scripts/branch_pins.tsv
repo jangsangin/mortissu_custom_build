@@ -1,0 +1,7 @@
+# manifest	repo	branch	expected_kernel	expected_sha
+# Branch-pinned projects float by design; this records what they float AT so
+# check_manifest_pins.py can tell you when that changed. Regenerate a row only
+# when the move is a decision you made. '-' = repo has no Makefile (modules tree),
+# so only its SHA is compared.
+# Generated 2026-11-13: kernel rows from oplus-kernel-monitor state, modules rows
+# fetched directly (the monitor only began scanning *modules* repos in this commit).

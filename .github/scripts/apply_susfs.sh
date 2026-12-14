@@ -36,7 +36,7 @@ echo "$SUSVER" >> "${ARTIFACTS_FOLDER}/${OP_MODEL}_${OP_OS_VERSION}.txt"
 echo "SUSFS $SUSVER from $SUSFS_BRANCH"
 
 if ! grep -rqs 'config KSU_SUSFS' "$KSU_FOLDER/kernel/Kconfig"; then
-  echo "::error::apply_susfs: $KSU_FOLDER/kernel/Kconfig has no KSU_SUSFS option; this BakaSU ref does not carry the KSU side of SUSFS"
+  echo "::error::apply_susfs: $KSU_FOLDER/kernel/Kconfig has no KSU_SUSFS option; this KSU tree does not carry the KSU side of SUSFS (MortisSU: the glue patch was not applied)"
   exit 1
 fi
 if grep -qs '^\$(error Please wait susfs update' "$KSU_FOLDER/kernel/tools/susfs_compat.mk"; then
@@ -78,7 +78,12 @@ cp "$SUSFS_PATCH_SRC" "$SUSFS_PATCH"
 # FinaSU's my_write_context/my_write_access/my_setprocattr. Dropping them (what
 # the BakaSU builder does) leaves selinux_hide switched on but inert.
 drops=()
-if grep -q 'my_setprocattr' "$SUSFS_PATCH" && ! grep -rqsE '(^|[[:space:]])int([[:space:]]+__nocfi)?[[:space:]]+my_setprocattr\(' "$KSU_FOLDER/kernel"; then
+if [ "${SUSFS_DROP_SELINUX:-0}" = 1 ]; then
+  # MortisSU: its own runtime selinux_hide stays in charge; keep stock
+  # selinuxfs.c / hooks.c (the BakaSU builder's choice as well).
+  drops+=(--drop security/selinux/hooks.c --drop security/selinux/selinuxfs.c)
+  echo "SUSFS_DROP_SELINUX=1: dropping the SUSFS selinuxfs.c and hooks.c hunks"
+elif grep -q 'my_setprocattr' "$SUSFS_PATCH" && ! grep -rqsE '(^|[[:space:]])int([[:space:]]+__nocfi)?[[:space:]]+my_setprocattr\(' "$KSU_FOLDER/kernel"; then
   if grep -rqs 'KSU_COMPAT_HAS_SUSFS_FEATURE_SELINUX_HIDE' "$KSU_FOLDER/kernel"; then
     drops+=(--drop security/selinux/hooks.c)
     echo "the KSU tree owns selinux_hide; dropping the SUSFS hooks.c hunks"
@@ -221,7 +226,7 @@ if grep -q 'my_setprocattr' security/selinux/hooks.c && ! grep -rqsE '(^|[[:spac
   echo "::error::apply_susfs: security/selinux/hooks.c still calls my_setprocattr() without a KSU definition"
   exit 1
 fi
-if ! grep -qE 'my_write_context|ksu_selinux_hide_enabled|fake_status|my_sel_open_handle_status' security/selinux/selinuxfs.c; then
+if [ "${SUSFS_DROP_SELINUX:-0}" != 1 ] && ! grep -qE 'my_write_context|ksu_selinux_hide_enabled|fake_status|my_sel_open_handle_status' security/selinux/selinuxfs.c; then
   echo "::error::apply_susfs: the SUSFS selinuxfs.c hunks did not land, so FinaSU's selinux_hide would have no kernel hooks"
   exit 1
 fi

@@ -61,6 +61,11 @@ inputs:
     required: false
     type: boolean
     default: true
+  susfs_ref:
+    description: 'simonpunk/susfs4ksu ref to patch SUSFS into the kernel from. auto = the gki-<android>-<kernel> branch of each device, a branch/tag/40-char SHA pins it, off = build without SUSFS. The MortisSU side comes from .github/patches/mortissu-susfs.patch (ported FinaSU SUSFS glue).'
+    required: false
+    type: string
+    default: auto
   nomount_ref:
     description: 'maxsteeel/nomount ref built into the kernel (CONFIG_NOMOUNT=y). latest = newest v* tag (same as the NoMount release zip), or a branch/tag/sha (master, dev, ...).'
     required: false
@@ -834,7 +839,7 @@ runs:
         retry_clone "https://github.com/Bouteillepleine/kernel_patches.git" "${_pref:-main}" "1" "bouton_kernel_patches"
         echo "kernel_patches ref: ${_pref:-main}"
 
-        SUSFS_REF=''  # MortisSU has no SUSFS glue: always build without SUSFS
+        SUSFS_REF='${{ inputs.susfs_ref }}'
         # Normalised here too: the caller passes susfs_ref through untouched,
         # and an empty value never survives a workflow_dispatch.
         case "$SUSFS_REF" in off|none|-1) SUSFS_REF="" ;; esac
@@ -1025,9 +1030,33 @@ runs:
             || { echo "::error::MortisSU ref '$KSU_INPUT' not found"; exit 1; }
         fi
 
-        KSU_COMMIT_SHA="$(git -C KernelSU rev-parse HEAD)"
+        # SUSFS: MortisSU carries no SUSFS glue of its own. Apply the port of
+        # FinaSU's (extension/susfs.c + hook sites). It was made against the
+        # commit in mortissu-susfs.base; on a newer MortisSU it is tried with a
+        # 3-way merge first and, if that fails, the build falls back to that
+        # base commit instead of shipping a kernel without the glue.
+        if [ "${SUSFS_ON:-false}" = true ]; then
+          PATCH="$GITHUB_WORKSPACE/.github/patches/mortissu-susfs.patch"
+          BASE="$(tr -d '[:space:]' < "$GITHUB_WORKSPACE/.github/patches/mortissu-susfs.base")"
+          git -C KernelSU config user.email ci@localhost; git -C KernelSU config user.name ci
+          if git -C KernelSU apply --3way --whitespace=nowarn "$PATCH" && ! git -C KernelSU diff --name-only --diff-filter=U | grep -q .; then
+            echo "MortisSU SUSFS glue applied on $(git -C KernelSU rev-parse --short=8 HEAD)"
+          else
+            echo "::warning title=MortisSU SUSFS glue::does not apply on $(git -C KernelSU rev-parse --short=8 HEAD); falling back to MortisSU ${BASE:0:8}, the commit the glue was ported against"
+            git -C KernelSU reset -q --hard
+            git -C KernelSU checkout -q --detach "$BASE"
+            git -C KernelSU apply "$PATCH" || { echo "::error::MortisSU SUSFS glue does not apply even on its base commit"; exit 1; }
+          fi
+          git -C KernelSU add -A
+          git -C KernelSU commit -qm "ci: MortisSU SUSFS glue (ported from FinaSU)" --no-verify
+          [ -f KernelSU/kernel/extension/susfs.c ] || { echo "::error::extension/susfs.c missing after the glue patch"; exit 1; }
+          # the commit above must not bump the version
+          git -C KernelSU tag -f ci-susfs-glue >/dev/null
+        fi
+
+        KSU_COMMIT_SHA="$(git -C KernelSU rev-parse HEAD~$([ "${SUSFS_ON:-false}" = true ] && echo 1 || echo 0))"
         # Same rule as MortisSU's own kernel/Kbuild: 30000 + commit count.
-        COMMITS_COUNT="$(git -C KernelSU rev-list --count HEAD)"
+        COMMITS_COUNT="$(git -C KernelSU rev-list --count "$KSU_COMMIT_SHA")"
         KSU_VERSION=$((30000 + COMMITS_COUNT))
         echo "MortisSU commit:  $KSU_COMMIT_SHA"
         echo "MortisSU version: $KSU_VERSION (30000 + $COMMITS_COUNT)"
@@ -1124,6 +1153,46 @@ runs:
         mv "$KBUILD.new" "$KBUILD"
         head -n 8 "$KBUILD"
         echo "✅ trusted manager = $CERT_SHA (${PKG:-org.mitoverg.mortissu})"
+        echo "::endgroup::"
+
+    - name: Apply SUSFS
+      if: ${{ env.SUSFS_ON == 'true' }}
+      shell: bash
+      run: |
+        set -euo pipefail
+        echo "::group::Apply SUSFS"
+        # MortisSU keeps its own runtime SELinux hide, so the SUSFS selinuxfs.c /
+        # hooks.c hunks (which would take that job over) are dropped, as the
+        # BakaSU builder did.
+        SUSFS_DROP_SELINUX=1 bash "$GITHUB_WORKSPACE/.github/scripts/apply_susfs.sh"
+        echo "::endgroup::"
+
+    - name: SUSFS glue verify and post fixes
+      if: ${{ env.SUSFS_ON == 'true' }}
+      shell: bash
+      run: |
+        set -euo pipefail
+        export KERNEL_ROOT="$KERNEL_PLATFORM_FOLDER"
+        export FINASU_KSU="$KSU_FOLDER/kernel"
+        bash "$GITHUB_WORKSPACE/.github/scripts/finasu_susfs/run.sh" verify
+        bash "$GITHUB_WORKSPACE/.github/scripts/finasu_susfs/run.sh" post
+        DEFCONFIG="$COMMON_KERNEL_FOLDER/arch/arm64/configs/gki_defconfig"
+        cd "$KERNEL_PLATFORM_FOLDER"
+        if grep -q '^config KSU_HOOK_SUSFS_INLINE' "$KSU_FOLDER/kernel/Kconfig" \
+          && sh "$KSU_FOLDER/kernel/tools/check_susfs_inline.sh" common; then
+          sed -i '/^CONFIG_KSU_HOOK_SUSFS_INLINE=/d' "$DEFCONFIG"
+          echo 'CONFIG_KSU_HOOK_SUSFS_INLINE=y' >> "$DEFCONFIG"
+          echo "SUSFS Inline hook backend selected"
+        else
+          echo "SUSFS: Tracepoint hook backend (the MortisSU port has no Inline backend)"
+        fi
+
+        # Diagnostics: where the SELinux-hide hooks actually landed in the kernel.
+        echo "::group::SELinux hide hook sites"
+        for f in security/selinux/selinuxfs.c security/selinux/hooks.c security/selinux/ss/services.c security/selinux/status.c security/selinux/avc.c; do
+          echo "--- $f"
+          grep -nE "ksu_selinux_hide|my_write_context|my_write_access|my_setprocattr|my_sel_open_handle_status|fake_status|susfs_sel_|handle_sel_write|susfs_security_|backup_sepolicy" "$COMMON_KERNEL_FOLDER/$f" | head -40 || true
+        done
         echo "::endgroup::"
 
     # NoMount (maxsteeel/nomount) built into the kernel (CONFIG_NOMOUNT=y): no

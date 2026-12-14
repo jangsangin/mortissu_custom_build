@@ -10,15 +10,22 @@ Actions → "Build and Release OnePlus Kernels" → Run workflow.
 - `manager_apk_url` — 비우면 MortisSU "Build Manager" CI의 최신 `manager` 아티팩트 서명을 커널이 신뢰.
   직접 빌드한 매니저를 쓰려면 그 APK(또는 APK가 든 zip) 직링크를 넣는다.
 
-## FinaSU 버전과 다른 점
+## SUSFS (이 브랜치: mortissu-susfs)
+MortisSU에는 SUSFS 연결 코드가 없어서, FinaSU의 SUSFS 연결 코드를 MortisSU용으로 이식한
+`.github/patches/mortissu-susfs.patch`를 빌드 때 적용한다.
+- 이식 기준 커밋: `.github/patches/mortissu-susfs.base` — 최신 MortisSU에 안 맞으면 이 커밋으로 자동 후퇴(경고 표시).
+- 훅 방식: 트레이스포인트(FinaSU의 SUSFS 인라인 훅 방식은 이식하지 않음).
+- SELinux 숨김: MortisSU 자체 런타임 방식 유지 — SUSFS 패치의 selinuxfs.c/hooks.c 부분은 적용하지 않음.
+- 사용자 공간: MortisSU ksud에는 SUSFS 설정 기능이 없으므로 SUSFS 설정 모듈(ksu_susfs)을 따로 써야 한다.
+- `susfs_ref`: auto(기본) / 브랜치·태그·SHA / off.
+
+## 그 밖의 변경점
 - MortisSU 커널 Kbuild 기본값은 신뢰 매니저가 없음(`KSU_EXPECTED_SIZE=0`) → 빌드 때 매니저 APK 인증서를 넣어 고정.
-- SUSFS 없음: MortisSU에는 SUSFS 연동 코드가 없어 항상 SUSFS 없이 빌드.
-- NoMount는 FinaSU 내장 방식이 아니라 커널 내장 드라이버 + NoMount 메타모듈(사용자 공간 `nm`, 모듈 마운트)로 동작.
-  릴리스에 NoMount 메타모듈 zip을 함께 첨부한다(LKM은 로드하지 않음).
+- NoMount: 커널 내장 드라이버 + NoMount 메타모듈(사용자 공간 `nm`, 모듈 마운트). 릴리스에 메타모듈 zip 첨부(LKM은 로드하지 않음).
 - `nm` CLI shim 제거(메타모듈이 `nm`을 제공).
 
 ## Features (per `configs/a16/OP15-*.json`)
-NoMount built-in,
+NoMount built-in, SUSFS (ported glue),
 BBR/BBRv3, TTL, IP set, Unicode fix, NTSync, Droidspaces, Performance/opt OFF.
 Baseband Guard: `"bbg": false` by default (suspected boot-failure cause on some
 builds); set `"bbg": true` in the json to enable.

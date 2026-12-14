@@ -2,7 +2,7 @@ name: Build and Release OnePlus Kernels
 
 run-name: >-
   ${{ github.event.inputs.op_target_model != '' && github.event.inputs.op_target_model || github.event.inputs.op_model }}
-  • MORTISSU + NoMount
+  • MORTISSU + NoMount + SUSFS
   • ${{ github.event.inputs.build_timestamp != '' && github.event.inputs.build_timestamp || 'auto timestamp' }}
 
 permissions:
@@ -94,6 +94,11 @@ on:
         required: false
         type: boolean
         default: true
+      susfs_ref:
+        description: 'simonpunk/susfs4ksu ref. auto = gki branch per device, a branch/tag/SHA pins it, off = no SUSFS. MortisSU side = ported FinaSU glue (.github/patches/mortissu-susfs.patch).'
+        required: false
+        type: string
+        default: auto
       nomount_ref:
         description: 'maxsteeel/nomount ref built into the kernel (CONFIG_NOMOUNT=y). latest = newest v* tag, or a branch/tag/sha (master, dev).'
         required: false
@@ -318,7 +323,7 @@ jobs:
           
           merged_matrix=$(echo "$merged_matrix" | jq  --arg resolved_sha "$resolved_sha" 'map(.ksu_resolved_hash = $resolved_sha)')
 
-          SUSFS_REF='off'  # MortisSU has no SUSFS glue
+          SUSFS_REF='${{ inputs.susfs_ref }}'
           # An empty susfs_ref means no SUSFS, but a workflow_dispatch string
           # input that arrives empty is replaced by its declared default, so
           # that branch was unreachable from the UI and the API alike. Take an
@@ -415,7 +420,7 @@ jobs:
             echo "| ⚡ Codegen | AutoFDO + MLGO applied automatically wherever the tree ships a profile and the toolchain carries the model |"
             echo ""
             echo ""
-            echo "**NoMount** — \`maxsteeel/nomount\` · built-in (CONFIG_NOMOUNT=y) · ref \`${{ inputs.nomount_ref }}\` · SUSFS off"
+            echo "**NoMount** — \`maxsteeel/nomount\` · built-in (CONFIG_NOMOUNT=y) · ref \`${{ inputs.nomount_ref }}\` · SUSFS "'${{ steps.set-matrix.outputs.susfs_plan }}'
             echo ""
           } >> "$GITHUB_STEP_SUMMARY"
           
@@ -626,6 +631,7 @@ jobs:
           enable_adios: ${{ inputs.enable_adios }}
           enable_bore: ${{ inputs.enable_bore }}
           bore_default_on: ${{ inputs.bore_default_on }}
+          susfs_ref: ${{ inputs.susfs_ref }}
           nomount_ref: ${{ inputs.nomount_ref }}
           manager_apk_url: ${{ inputs.manager_apk_url }}
           spoof_config_gz: ${{ inputs.spoof_config_gz || 'config' }}
